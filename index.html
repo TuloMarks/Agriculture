@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PrecisionAgri Dashboard</title>
+    <style>
+        :root {
+            --primary: #27ae60; /* Deep Green */
+            --secondary: #3498db; /* Sky Blue */
+            --bg: #f8fcf7;
+            --card-bg: #ffffff;
+            --font: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: var(--font); }
+        body { background-color: var(--bg); color: #2c3e50; }
+
+        /* Navigation */
+        .navbar {
+            background: var(--primary); color: white; padding: 1rem 2rem;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .logo { font-weight: 800; font-size: 1.6rem; }
+
+        /* Hero / Control Panel */
+        .hero {
+            text-align: center; padding: 40px 20px;
+            background: linear-gradient(145deg, #ecf0f1 0%, #dcdde1 100%);
+        }
+        .hero h1 { color: #2c3e50; margin-bottom: 10px; }
+
+        .btn-check {
+            background: var(--secondary); color: white; border: none; padding: 12px 30px;
+            font-size: 1rem; font-weight: bold; border-radius: 6px; cursor: pointer;
+            transition: background 0.3s, transform 0.2s; margin-top: 15px;
+        }
+        .btn-check:hover { background: #2980b9; transform: translateY(-2px); }
+
+        .status-badge {
+            display: inline-flex; align-items: center; gap: 10px;
+            background: var(--card-bg); padding: 10px 20px; border-radius: 20px;
+            margin-top: 20px; font-weight: 600; box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        /* Main Dashboard */
+        .dashboard { max-width: 1200px; margin: 40px auto; padding: 0 20px; }
+        .dashboard h2 { color: var(--primary); border-bottom: 3px solid #e0e0e0; padding-bottom: 10px; margin-bottom: 25px; }
+
+        .recommendations-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 25px;
+        }
+
+        .crop-card {
+            background: var(--card-bg); border-radius: 10px; padding: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+            transition: transform 0.3s;
+            border-left: 5px solid var(--primary);
+        }
+        .crop-card:hover { transform: translateY(-5px); }
+
+        .crop-card h3 { color: var(--primary); margin-bottom: 10px; font-size: 1.4rem; }
+        .suitability { font-weight: bold; margin-bottom: 15px; display: block; font-size: 0.95rem; }
+
+        .care-list { list-style: none; padding: 0; }
+        .care-list li { 
+            margin-bottom: 8px; font-size: 0.9rem;
+            display: flex; align-items: flex-start;
+        }
+        .care-list li strong { margin-right: 5px; color: #555; }
+        .icon { font-size: 1.1em; margin-right: 8px; color: var(--secondary); }
+
+        /* Loader */
+        .loader {
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid var(--secondary);
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+            display: none;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <nav class="navbar">
+        <div class="logo">PrecisionAgri Dashboard 🧑‍🌾</div>
+    </nav>
+
+    <div class="hero">
+        <h1>Smart Planting Recommendations</h1>
+        <p>Use your location's current and forecasted weather to suggest optimal crops.</p>
+        
+        <button onclick="getLocationAndRecommend()" class="btn-check">Get Recommendations Now</button>
+        
+        <div id="status-badge" class="status-badge">
+            <span id="location-text">📍 Awaiting Location</span>
+            <span id="weather-text">☁️ --°C</span>
+        </div>
+        
+        <div id="loader" class="loader"></div>
+    </div>
+
+    <div class="dashboard">
+        <h2>Recommended Crops for Your Current Climate</h2>
+        <div id="recommendations-container" class="recommendations-grid">
+            <p>Click "Get Recommendations Now" to begin.</p>
+        </div>
+    </div>
+
+    <script>
+        // --- CONSTANTS ---
+        // Open-Meteo URL for 7-day forecast (required for min/max temperature and precipitation)
+        const WEATHER_API_BASE = 'https://api.open-meteo.com/v1/forecast';
+
+        // --- HARDCODED CROP LOGIC (Simulates a Crop API) ---
+        // This database contains the MINIMUM requirements for successful planting.
+        const CROP_DATABASE = [
+            {
+                name: "Corn (Maize)",
+                minTemp: 10,
+                maxTemp: 30,
+                minPrecipitation: 50, // mm/month
+                care: {
+                    sun: "Full Sun (6+ hours)",
+                    soil: "Fertile, well-draining loam (pH 6.0-6.8)",
+                    watering: "Keep soil consistently moist, especially during tasseling and silking.",
+                    harvest: "90-120 days after planting.",
+                }
+            },
+            {
+                name: "Wheat (Cool Season)",
+                minTemp: 4,
+                maxTemp: 24,
+                minPrecipitation: 30,
+                care: {
+                    sun: "Full Sun",
+                    soil: "Wide range, but favors clay loam (pH 6.0-7.5)",
+                    watering: "Requires moderate, consistent moisture; susceptible to mildew in high humidity.",
+                    harvest: "8-10 months after planting (Winter Wheat).",
+                }
+            },
+            {
+                name: "Tomato",
+                minTemp: 18,
+                maxTemp: 35,
+                minPrecipitation: 40,
+                care: {
+                    sun: "Full Sun",
+                    soil: "Rich, deep, slightly acidic loam (pH 6.0-6.8)",
+                    watering: "Deep, consistent watering at the base to prevent rot.",
+                    harvest: "60-85 days from transplanting.",
+                }
+            },
+            {
+                name: "Carrot",
+                minTemp: 7,
+                maxTemp: 24,
+                minPrecipitation: 20,
+                care: {
+                    sun: "Full Sun to Partial Shade",
+                    soil: "Loose, stone-free sandy loam (pH 6.0-6.5)",
+                    watering: "Maintain even moisture; drought causes bitterness.",
+                    harvest: "70-80 days after planting.",
+                }
+            },
+            {
+                name: "Spinach (Cool Season)",
+                minTemp: 0,
+                maxTemp: 22,
+                minPrecipitation: 10,
+                care: {
+                    sun: "Partial Shade to Full Sun",
+                    soil: "Moisture-retentive, rich in organic matter (pH 6.5-7.5)",
+                    watering: "Keep soil uniformly moist; very drought-sensitive.",
+                    harvest: "35-50 days after planting.",
+                }
+            }
+        ];
+
+        // --- DOM ELEMENTS ---
+        const locationText = document.getElementById('location-text');
+        const weatherText = document.getElementById('weather-text');
+        const loader = document.getElementById('loader');
+        const recommendationsContainer = document.getElementById('recommendations-container');
+
+        // --- STEP 1: Get User Location ---
+        function getLocationAndRecommend() {
+            if(!navigator.geolocation) {
+                alert("Geolocation is not supported by your browser. Cannot get weather data.");
+                return;
+            }
+
+            locationText.innerText = '🛰️ Locating...';
+            weatherText.innerText = '☁️ --°C';
+            recommendationsContainer.innerHTML = '';
+            loader.style.display = 'block';
+
+            navigator.geolocation.getCurrentPosition(
+                async (position) => {
+                    const lat = position.coords.latitude;
+                    const lon = position.coords.longitude;
+                    await fetchWeatherAndRecommend(lat, lon);
+                },
+                () => {
+                    alert("Location access denied. Cannot proceed with recommendations.");
+                    locationText.innerText = '📍 Denied';
+                    loader.style.display = 'none';
+                }
+            );
+        }
+
+        // --- STEP 2: Fetch Weather Forecast ---
+        async function fetchWeatherAndRecommend(lat, lon) {
+            // Request min/max temperature and precipitation for the next 7 days
+            const params = new URLSearchParams({
+                latitude: lat,
+                longitude: lon,
+                daily: 'temperature_2m_max,temperature_2m_min,precipitation_sum',
+                timezone: 'auto',
+                forecast_days: 7
+            });
+
+            const url = `${WEATHER_API_BASE}?${params.toString()}`;
+
+            try {
+                const response = await fetch(url);
+                const data = await response.json();
+
+                // 2.1 Process Weather Data
+                const { daily } = data;
+                
+                // Calculate average current min/max temp and monthly precip based on 7-day data
+                const avgMaxTemp = daily.temperature_2m_max.reduce((a, b) => a + b) / daily.temperature_2m_max.length;
+                const avgMinTemp = daily.temperature_2m_min.reduce((a, b) => a + b) / daily.temperature_2m_min.length;
+                
+                // Estimate monthly precipitation (Precipitation Sum for 7 days * 4 weeks)
+                const monthlyPrecipitationEstimate = daily.precipitation_sum.reduce((a, b) => a + b) * 4; 
+
+                // 2.2 Update UI Status
+                locationText.innerText = '✅ Location Found';
+                weatherText.innerText = `🌡️ Max ${avgMaxTemp.toFixed(1)}°C | 🌧️ ${monthlyPrecipitationEstimate.toFixed(0)} mm/month`;
+                
+                // 2.3 Run Recommendation Logic
+                runRecommendationLogic(avgMinTemp, avgMaxTemp, monthlyPrecipitationEstimate);
+
+            } catch (error) {
+                recommendationsContainer.innerHTML = '<p style="color:red;">Error fetching weather data. Please try again.</p>';
+                console.error("Weather API Error:", error);
+            } finally {
+                loader.style.display = 'none';
+            }
+        }
+
+        // --- STEP 3: Run Recommendation Logic ---
+        function runRecommendationLogic(minTemp, maxTemp, monthlyPrecipitation) {
+            const recommendations = [];
+
+            for (const crop of CROP_DATABASE) {
+                // Check Temperature Suitability
+                const tempSuitable = minTemp >= crop.minTemp && maxTemp <= crop.maxTemp;
+                
+                // Check Precipitation Suitability
+                const precipSuitable = monthlyPrecipitation >= crop.minPrecipitation;
+
+                // Determine overall suitability
+                let suitability = 'Poor';
+                let suitabilityIcon = '❌';
+
+                if (tempSuitable && precipSuitable) {
+                    suitability = 'Excellent';
+                    suitabilityIcon = '✅';
+                } else if (tempSuitable || precipSuitable) {
+                    suitability = 'Fair';
+                    suitabilityIcon = '⚠️';
+                }
+
+                if (suitability !== 'Poor') {
+                    recommendations.push({ 
+                        ...crop, 
+                        suitability: suitability,
+                        suitabilityIcon: suitabilityIcon,
+                        currentMinTemp: minTemp,
+                        currentMaxTemp: maxTemp,
+                        currentPrecip: monthlyPrecipitation
+                    });
+                }
+            }
+
+            renderRecommendations(recommendations);
+        }
+
+        // --- STEP 4: Render Results and Care Instructions ---
+        function renderRecommendations(crops) {
+            if (crops.length === 0) {
+                recommendationsContainer.innerHTML = '<p>No crops in the database are suitable for your current climate conditions.</p>';
+                return;
+            }
+
+            recommendationsContainer.innerHTML = crops.map(crop => {
+                const careHtml = Object.entries(crop.care).map(([key, value]) => {
+                    const icon = getCareIcon(key);
+                    return `<li><span class="icon">${icon}</span><strong>${capitalize(key)}:</strong> ${value}</li>`;
+                }).join('');
+
+                return `
+                    <div class="crop-card">
+                        <h3>${crop.name}</h3>
+                        <span class="suitability" style="color: ${getSuitabilityColor(crop.suitability)};">
+                            ${crop.suitabilityIcon} Suitability: ${crop.suitability}
+                        </span>
+                        
+                        <h4>Current Climate Match</h4>
+                        <ul class="care-list">
+                            <li><span class="icon">🌡️</span><strong>Optimal Temp Range:</strong> ${crop.minTemp}°C to ${crop.maxTemp}°C</li>
+                            <li><span class="icon">💧</span><strong>Optimal Precip:</strong> >${crop.minPrecipitation} mm/month</li>
+                        </ul>
+
+                        <h4 style="margin-top: 15px;">Care Guide</h4>
+                        <ul class="care-list">
+                            ${careHtml}
+                        </ul>
+                        
+
+[Image of the plant life cycle and growth stages]
+
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // --- HELPER FUNCTIONS ---
+        function getSuitabilityColor(suitability) {
+            if (suitability === 'Excellent') return 'var(--primary)';
+            if (suitability === 'Fair') return '#f39c12'; // Orange
+            return '#e74c3c'; // Red
+        }
+
+        function getCareIcon(key) {
+            switch(key) {
+                case 'sun': return '☀️';
+                case 'soil': return '🪴';
+                case 'watering': return '🚿';
+                case 'harvest': return '⏰';
+                default: return '➡️';
+            }
+        }
+
+        function capitalize(s) {
+            return s.charAt(0).toUpperCase() + s.slice(1);
+        }
+
+    </script>
+</body>
+</html>
